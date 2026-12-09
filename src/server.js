@@ -10,6 +10,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { sendMessage, sendMessageStream, listModels, retrieveModel, getModelQuotas, isValidModel, getAvailableModelIds } from './cloudcode/index.js';
 import { resolveModelAlias } from './cloudcode/model-resolver.js';
+import { mapGeminiEffort } from './cloudcode/effort-map.js';
 import { createAccountQuotaReporter } from './cloudcode/quota-summary.js';
 import { createFreshCache } from './utils/fresh-cache.js';
 import { mountWebUI } from './webui/index.js';
@@ -369,6 +370,19 @@ async function loadHealthQuotas(account) {
         return { error: error.message };
     }
 }
+
+/**
+ * Lightweight process fingerprint for the router. No accounts, OAuth, quotas,
+ * model refresh or Google calls are touched by this endpoint.
+ */
+app.get('/healthz', (req, res) => {
+    res.json({
+        status: 'ok',
+        rev: process.env.ANTIGRAVITY_SOURCE_REV || '',
+        backend: getBackend(),
+        modelCatalogRefreshMs: config.modelCatalogRefreshMs
+    });
+});
 
 /**
  * Health check endpoint - Detailed status
@@ -993,6 +1007,14 @@ app.post('/v1/messages', async (req, res) => {
             const targetModel = modelMapping[requestedModel].mapping;
             logger.info(`[Server] Mapping model ${requestedModel} -> ${targetModel}`);
             requestedModel = targetModel;
+        }
+
+        // Claude Code sends its effort as output_config.effort; Cloud Code
+        // selects the level by model variant, so rewrite the suffix.
+        const effortModel = mapGeminiEffort(requestedModel, output_config?.effort);
+        if (effortModel !== requestedModel) {
+            logger.info(`[Server] Effort ${output_config.effort}: model ${requestedModel} -> ${effortModel}`);
+            requestedModel = effortModel;
         }
 
         const modelId = backend === 'agy'

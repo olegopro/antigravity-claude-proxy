@@ -3,7 +3,7 @@ import { fileURLToPath } from 'url';
 import path from 'path';
 import { config } from '../config.js';
 import { fetch as undiciFetch } from 'undici';
-import { getProxyDispatcher } from './proxy.js';
+import { requireProxyDispatcher } from './proxy.js';
 
 /**
  * Shared Utility Functions
@@ -156,7 +156,7 @@ export async function throttledFetch(url, options) {
             await sleep(delayMs);
         }
     }
-    const dispatcher = getProxyDispatcher();
+    const dispatcher = requireProxyDispatcher();
     if (dispatcher) {
         // Use undici's own fetch so the proxy dispatcher is honoured whatever undici
         // version Node bundles for the built-in fetch (see src/utils/proxy.js).

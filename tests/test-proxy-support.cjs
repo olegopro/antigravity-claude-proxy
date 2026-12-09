@@ -148,6 +148,90 @@ async function runTests() {
         assert(redactProxyUrl('http://proxy.example:3128') === 'http://proxy.example:3128/', 'plain URL changed');
     });
 
+    await test('required mode rejects a missing proxy before any direct fetch', async () => {
+        let error = null;
+        try { initProxy({ ANTIGRAVITY_PROXY_REQUIRED: '1' }); } catch (e) { error = e; }
+        assert(error && error.message.includes('requires HTTP_PROXY'), 'missing proxy was accepted');
+        let requestError = null;
+        try { await throttledFetch(targetUrl); } catch (e) { requestError = e; }
+        assert(requestError && requestError.message.includes('no usable outbound proxy'), 'direct fetch was attempted');
+        assert(seen.length === 0, `proxy should not be used, saw ${seen.join(', ')}`);
+    });
+
+    await test('required mode rejects external NO_PROXY bypasses', async () => {
+        let error = null;
+        try {
+            initProxy({
+                ANTIGRAVITY_PROXY_REQUIRED: '1',
+                HTTP_PROXY: `http://127.0.0.1:${portA}`,
+                NO_PROXY: '*'
+            });
+        } catch (e) { error = e; }
+        assert(error && error.message.includes('forbids non-loopback NO_PROXY'), 'NO_PROXY=* was accepted');
+        assert(seen.length === 0, 'a request bypassed the required proxy');
+    });
+
+    await test('required mode uses the proxy and allows loopback only', async () => {
+        initProxy({ ANTIGRAVITY_PROXY_REQUIRED: '1', HTTP_PROXY: `http://127.0.0.1:${portA}` });
+        const proxied = await throttledFetch(targetUrl);
+        assert(await proxied.text() === 'ok', 'proxied request failed');
+        assert(seen.length === 1 && seen[0].startsWith('A '), `saw ${seen.join(', ')}`);
+
+        initProxy({
+            ANTIGRAVITY_PROXY_REQUIRED: '1',
+            HTTP_PROXY: `http://127.0.0.1:${portA}`,
+            NO_PROXY: 'localhost,127.0.0.1,::1'
+        });
+        const direct = await throttledFetch(targetUrl);
+        assert(await direct.text() === 'ok', 'loopback request failed');
+        assert(seen.length === 1, 'loopback should bypass the proxy');
+    });
+
+    await test('a dead required proxy never falls back to a direct request', async () => {
+        initProxy({ ANTIGRAVITY_PROXY_REQUIRED: '1', HTTP_PROXY: 'http://127.0.0.1:9' });
+        let error = null;
+        try { await throttledFetch(targetUrl); } catch (e) { error = e; }
+        assert(error, 'dead proxy unexpectedly allowed a direct response');
+        assert(seen.length === 0, 'an unexpected proxy received the request');
+    });
+
+    await test('grounding cannot hide a required proxy failure', async () => {
+        const { resolveGroundingUrl } = await import('../src/format/response-converter.js');
+        try { initProxy({ ANTIGRAVITY_PROXY_REQUIRED: '1' }); } catch { /* required state is intentional */ }
+        let error = null;
+        try {
+            await resolveGroundingUrl('https://vertexaisearch.cloud.google.com/grounding-api-redirect/test');
+        } catch (e) { error = e; }
+        assert(error && error.message.includes('no usable outbound proxy'), 'grounding failure was hidden');
+        assert(seen.length === 0, 'grounding attempted an unexpected request');
+    });
+
+    await test('healthz exposes only the lightweight process fingerprint', async () => {
+        initProxy({
+            HTTP_PROXY: `http://127.0.0.1:${portA}`,
+            NO_PROXY: 'localhost,127.0.0.1'
+        });
+        const previousRev = process.env.ANTIGRAVITY_SOURCE_REV;
+        process.env.ANTIGRAVITY_SOURCE_REV = 'test-rev';
+        const { config } = await import('../src/config.js');
+        const previousRefresh = config.modelCatalogRefreshMs;
+        config.modelCatalogRefreshMs = 0;
+        const app = (await import('../src/server.js')).default;
+        const server = app.listen(0, '127.0.0.1');
+        await new Promise(resolve => server.once('listening', resolve));
+        try {
+            const url = `http://127.0.0.1:${server.address().port}/healthz`;
+            const data = await (await throttledFetch(url)).json();
+            assert(data.status === 'ok' && data.rev === 'test-rev', JSON.stringify(data));
+            assert(data.backend === 'cloudcode' && data.modelCatalogRefreshMs === 0, JSON.stringify(data));
+        } finally {
+            server.close();
+            config.modelCatalogRefreshMs = previousRefresh;
+            if (previousRev === undefined) delete process.env.ANTIGRAVITY_SOURCE_REV;
+            else process.env.ANTIGRAVITY_SOURCE_REV = previousRev;
+        }
+    });
+
     initProxy({});
     target.close(); proxyA.close(); proxyB.close();
     console.log(`\n${passed} passed, ${failed} failed`);

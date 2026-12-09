@@ -10,6 +10,28 @@ import { EnvHttpProxyAgent, setGlobalDispatcher } from 'undici';
 import { logger } from './logger.js';
 
 let proxyDispatcher = null;
+let proxyRequired = false;
+
+const LOOPBACK_NO_PROXY = new Set(['127.0.0.1', 'localhost', '::1']);
+
+function assertRequiredNoProxy(noProxy) {
+    for (const entry of noProxy.split(',').map(item => item.trim()).filter(Boolean)) {
+        if (!LOOPBACK_NO_PROXY.has(entry)) {
+            throw new Error(`ANTIGRAVITY_PROXY_REQUIRED=1 forbids non-loopback NO_PROXY entry: ${entry}`);
+        }
+    }
+}
+
+/**
+ * Return the configured dispatcher, rejecting any direct fallback in required mode.
+ * @returns {import('undici').Dispatcher|null}
+ */
+export function requireProxyDispatcher() {
+    if (proxyRequired && !proxyDispatcher) {
+        throw new Error('ANTIGRAVITY_PROXY_REQUIRED=1: no usable outbound proxy');
+    }
+    return proxyDispatcher;
+}
 
 /**
  * Hide any user:password in a proxy URL before logging it
@@ -41,8 +63,13 @@ export function initProxy(env = process.env) {
     // '' (not undefined) so undici doesn't fall back to process.env when a custom env is passed
     const noProxy = env.no_proxy ?? env.NO_PROXY ?? '';
 
+    proxyRequired = /^(1|true|yes)$/i.test(env.ANTIGRAVITY_PROXY_REQUIRED || '');
     proxyDispatcher = null;
+    if (proxyRequired) assertRequiredNoProxy(noProxy);
     if (!httpProxy && !httpsProxy) {
+        if (proxyRequired) {
+            throw new Error('ANTIGRAVITY_PROXY_REQUIRED=1 requires HTTP_PROXY or HTTPS_PROXY');
+        }
         return null;
     }
 
@@ -56,6 +83,7 @@ export function initProxy(env = process.env) {
         logger.info(`[Proxy] Using proxy: ${redactProxyUrl(httpsProxy || httpProxy)}` +
             (noProxy ? ` (NO_PROXY: ${noProxy})` : ''));
     } catch (error) {
+        if (proxyRequired) throw error;
         logger.error(`[Proxy] Failed to configure proxy: ${error.message}`);
     }
     return proxyDispatcher;

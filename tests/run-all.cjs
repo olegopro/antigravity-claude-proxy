@@ -45,6 +45,7 @@ const tests = [
     { name: 'Request Guard', file: 'test-request-guard.cjs' },
     { name: 'Outbound Proxy Support', file: 'test-proxy-support.cjs' },
     { name: 'Model Alias Resolver', file: 'test-model-resolver.cjs' },
+    { name: 'Gemini Effort Mapping', file: 'test-effort-map.cjs' },
     { name: 'Streaming Whitespace', file: 'test-streaming-whitespace.cjs' },
     { name: 'Account Quotas', file: 'test-account-quotas.cjs' },
     { name: '403 Account Rotation (Unit)', file: 'test-403-account-rotation.cjs' },
