@@ -32,6 +32,7 @@ const tests = [
     { name: 'OAuth No-Browser Mode', file: 'test-oauth-no-browser.cjs' },
     { name: 'Empty Response Retry', file: 'test-empty-response-retry.cjs' },
     { name: 'Schema Sanitizer', file: 'test-schema-sanitizer.cjs' },
+    { name: 'Synthetic Reason for No-Arg Tools', file: 'test-synthetic-reason.cjs' },
     { name: 'Billing Header Stripping', file: 'test-billing-header.cjs' },
     { name: 'Gemini Tool Choice', file: 'test-gemini-tool-choice.cjs' },
     { name: 'Gemini Structured Output', file: 'test-gemini-structured-output.cjs' },

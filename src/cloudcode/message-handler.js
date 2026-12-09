@@ -18,7 +18,7 @@ import {
     BACKOFF_BY_ERROR_TYPE,
     isThinkingModel
 } from '../constants.js';
-import { convertGoogleToAnthropic, resolveGroundingMetadataUrls } from '../format/index.js';
+import { convertGoogleToAnthropic, resolveGroundingMetadataUrls, getSyntheticReasonToolNames } from '../format/index.js';
 import { isRateLimitError, isAuthError, isAccountForbiddenError, AccountForbiddenError } from '../errors.js';
 import { formatDuration, sleep, isNetworkError, describeNetworkError, throttledFetch } from '../utils/helpers.js';
 import { logger } from '../utils/logger.js';
@@ -53,6 +53,7 @@ import {
 export async function sendMessage(anthropicRequest, accountManager, fallbackEnabled = false) {
     const model = anthropicRequest.model;
     const isThinking = isThinkingModel(model);
+    const syntheticReasonTools = getSyntheticReasonToolNames(anthropicRequest.tools);
 
     // Retry loop with account failover
     // Ensure we try at least as many times as there are accounts to cycle through everyone
@@ -326,7 +327,8 @@ export async function sendMessage(anthropicRequest, accountManager, fallbackEnab
                     if (isThinking) {
                         const result = await parseThinkingSSEResponse(response, anthropicRequest.model, {
                             messages: anthropicRequest.messages || [],
-                            system: anthropicRequest.system
+                            system: anthropicRequest.system,
+                            syntheticReasonTools
                         });
                         // Clear rate limit state on success
                         clearRateLimitState(account.email, model);
@@ -347,7 +349,8 @@ export async function sendMessage(anthropicRequest, accountManager, fallbackEnab
                     accountManager.notifySuccess(account, model);
                     return convertGoogleToAnthropic(data, anthropicRequest.model, {
                         messages: anthropicRequest.messages || [],
-                        system: anthropicRequest.system
+                        system: anthropicRequest.system,
+                        syntheticReasonTools
                     });
 
                 } catch (endpointError) {

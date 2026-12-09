@@ -157,10 +157,31 @@ export function buildWebSearchBlocks(groundingMetadata) {
 }
 
 /**
+ * Remove the synthetic `reason` argument that sanitizeSchema() adds to tools
+ * with an empty schema. Only tools in `syntheticReasonTools` are affected, so a
+ * real single `reason` argument on a normal tool is preserved.
+ *
+ * @param {Object} args - functionCall.args from Google
+ * @param {string} toolName - functionCall.name
+ * @param {Set<string>} [syntheticReasonTools] - No-argument tool names
+ * @returns {Object} Args to expose to the Anthropic client
+ */
+export function stripSyntheticReasonArgs(args, toolName, syntheticReasonTools) {
+    if (!syntheticReasonTools || !syntheticReasonTools.has(toolName)) return args;
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
+    const keys = Object.keys(args);
+    if (keys.length === 1 && keys[0] === 'reason' && typeof args.reason === 'string') {
+        return {};
+    }
+    return args;
+}
+
+/**
  * Convert Google Generative AI response to Anthropic Messages API format
  *
  * @param {Object} googleResponse - Google format response (the inner response object)
  * @param {string} model - The model name used
+ * @param {Object} [requestContext] - Request context (messages, system, syntheticReasonTools)
  * @returns {Object} Anthropic format response
  */
 export function convertGoogleToAnthropic(googleResponse, model, requestContext = {}) {
@@ -210,7 +231,11 @@ export function convertGoogleToAnthropic(googleResponse, model, requestContext =
                 type: 'tool_use',
                 id: toolId,
                 name: part.functionCall.name,
-                input: part.functionCall.args || {}
+                input: stripSyntheticReasonArgs(
+                    part.functionCall.args || {},
+                    part.functionCall.name,
+                    requestContext.syntheticReasonTools
+                )
             };
 
             // For Gemini 3+, include thoughtSignature from the part level

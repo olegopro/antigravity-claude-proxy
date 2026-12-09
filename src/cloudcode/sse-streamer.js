@@ -12,7 +12,8 @@ import { cacheSignature, cacheThinkingSignature, cacheTrailingTextSignature } fr
 import {
     mergeGroundingMetadata,
     resolveGroundingMetadataUrls,
-    buildWebSearchBlocks
+    buildWebSearchBlocks,
+    stripSyntheticReasonArgs
 } from '../format/response-converter.js';
 import { logger } from '../utils/logger.js';
 
@@ -21,6 +22,7 @@ import { logger } from '../utils/logger.js';
  *
  * @param {Response} response - The HTTP response with SSE body
  * @param {string} originalModel - The original model name
+ * @param {Object} [requestContext] - Request context (messages, system, syntheticReasonTools)
  * @yields {Object} Anthropic-format SSE events
  */
 export async function* streamSSEResponse(response, originalModel, requestContext = {}) {
@@ -222,7 +224,11 @@ export async function* streamSSEResponse(response, originalModel, requestContext
                             index: blockIndex,
                             delta: {
                                 type: 'input_json_delta',
-                                partial_json: JSON.stringify(part.functionCall.args || {})
+                                partial_json: JSON.stringify(stripSyntheticReasonArgs(
+                                    part.functionCall.args || {},
+                                    part.functionCall.name,
+                                    requestContext.syntheticReasonTools
+                                ))
                             }
                         };
                     } else if (part.inlineData) {

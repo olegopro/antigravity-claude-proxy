@@ -33,6 +33,66 @@ import { stripBillingHeader } from './billing-header.js';
 const MAX_STOP_SEQUENCES = 5;
 
 /**
+ * Tool name as it appears in functionDeclarations and in functionCall responses.
+ * @param {Object} tool - Anthropic tool object
+ * @param {number} index - Position in the tools array
+ * @returns {string} Normalized tool name
+ */
+function normalizeToolName(tool, index) {
+    const name = tool.name || tool.function?.name || tool.custom?.name || `tool-${index}`;
+    return String(name).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+}
+
+/**
+ * Extract the schema from an Anthropic tool, defaulting to an empty object.
+ * @param {Object} tool - Anthropic tool object
+ * @returns {Object} Tool input schema
+ */
+function getToolSchema(tool) {
+    return tool.input_schema
+        || tool.function?.input_schema
+        || tool.function?.parameters
+        || tool.custom?.input_schema
+        || tool.parameters
+        || { type: 'object' };
+}
+
+/**
+ * True when sanitizeSchema() will add its synthetic required `reason` argument:
+ * the tool's original schema is an object schema without properties.
+ * A tool that really declares a `reason` property is not listed, so its value
+ * survives response conversion.
+ * @param {Object} schema - Original tool input schema
+ * @returns {boolean}
+ */
+function hasEmptyObjectSchema(schema) {
+    if (!schema || typeof schema !== 'object') return true;
+    const type = schema.type || 'object';
+    if (type !== 'object') return false;
+    const properties = schema.properties;
+    return !properties || typeof properties !== 'object' || Object.keys(properties).length === 0;
+}
+
+/**
+ * Names of tools whose schema is empty, so sanitizeSchema() injects the
+ * synthetic `reason` placeholder. Response conversion uses this set to remove
+ * that placeholder only for these tools.
+ * @param {Array<Object>} tools - Anthropic tools array
+ * @returns {Set<string>} Normalized names of no-argument tools
+ */
+export function getSyntheticReasonToolNames(tools) {
+    const names = new Set();
+    if (!Array.isArray(tools)) return names;
+    tools.forEach((tool, index) => {
+        if (isWebSearchTool(tool)) return;
+        if (hasEmptyObjectSchema(getToolSchema(tool))) {
+            names.add(normalizeToolName(tool, index));
+        }
+    });
+    return names;
+}
+
+/**
  * Merge client stop_sequences with configured extraStopSequences.
  * Client entries come first; empty strings and duplicates are removed;
  * the merged list is capped at MAX_STOP_SEQUENCES.
@@ -298,19 +358,10 @@ export function convertAnthropicToGoogle(anthropicRequest) {
             logger.debug('[RequestConverter] Mapped Anthropic web_search tool to googleSearch grounding');
         } else if (clientTools.length > 0) {
             const functionDeclarations = clientTools.map((tool, idx) => {
-                const name = tool.name || tool.function?.name || tool.custom?.name || `tool-${idx}`;
-
                 const description = tool.description || tool.function?.description || tool.custom?.description || '';
 
-                const schema = tool.input_schema
-                    || tool.function?.input_schema
-                    || tool.function?.parameters
-                    || tool.custom?.input_schema
-                    || tool.parameters
-                    || { type: 'object' };
-
                 // Sanitize schema for general compatibility
-                let parameters = sanitizeSchema(schema);
+                let parameters = sanitizeSchema(getToolSchema(tool));
 
                 // Apply Google-format cleaning for ALL models since they all go through
                 // Cloud Code API which validates schemas using Google's protobuf format.
@@ -319,7 +370,7 @@ export function convertAnthropicToGoogle(anthropicRequest) {
                 parameters = cleanSchema(parameters);
 
                 return {
-                    name: String(name).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64),
+                    name: normalizeToolName(tool, idx),
                     description: description,
                     parameters
                 };

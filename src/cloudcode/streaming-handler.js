@@ -23,6 +23,7 @@ import { formatDuration, sleep, isNetworkError, describeNetworkError, throttledF
 import { logger } from '../utils/logger.js';
 import { parseResetTime } from './rate-limit-parser.js';
 import { buildCloudCodeRequest, buildHeaders } from './request-builder.js';
+import { getSyntheticReasonToolNames } from '../format/index.js';
 import { streamSSEResponse } from './sse-streamer.js';
 import { getFallbackModel } from '../fallback-config.js';
 import {
@@ -54,6 +55,7 @@ import crypto from 'crypto';
  */
 export async function* sendMessageStream(anthropicRequest, accountManager, fallbackEnabled = false, { signal } = {}) {
     const model = anthropicRequest.model;
+    const syntheticReasonTools = getSyntheticReasonToolNames(anthropicRequest.tools);
 
     // Retry loop with account failover
     // Ensure we try at least as many times as there are accounts to cycle through everyone
@@ -333,7 +335,8 @@ export async function* sendMessageStream(anthropicRequest, accountManager, fallb
                         try {
                             for await (const event of streamSSEResponse(currentResponse, anthropicRequest.model, {
                                 messages: anthropicRequest.messages || [],
-                                system: anthropicRequest.system
+                                system: anthropicRequest.system,
+                                syntheticReasonTools
                             })) {
                                 emitted = true;
                                 yield event;
